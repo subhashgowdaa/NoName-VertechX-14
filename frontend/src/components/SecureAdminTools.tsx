@@ -2,6 +2,47 @@
 import { Search, ShieldCheck } from 'lucide-react';
 import { secureApi } from '../services/secureApi';
 
+type Evidence = { leaked: string; bank_id: string | null; score: number; status: string };
+type Ranking = { paper_id: string; matched: number; share: number };
+type Investigation = {
+  confidence: string; result: string; reason: string; total: number;
+  unmatched: number; modified: number; evidence: Evidence[];
+  ranking: Ranking[]; suspects: { paper_id: string; matched: number }[];
+  setter?: string | number | null;
+};
+
+function InvestigationReport({ report }: { report: Record<string, unknown> }) {
+  const r = (report.report ?? report) as Investigation;
+  if (!Array.isArray(r.evidence) || !Array.isArray(r.ranking)) {
+    return <p className="text-amber-700">Unexpected report format. See technical JSON below.</p>;
+  }
+  const exact = r.evidence.filter(e => e.status === 'exact').length;
+  return <div className="space-y-4">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {[["Questions", r.total], ["Exact matches", exact], ["Modified", r.modified], ["Unmatched", r.unmatched]].map(([label, value]) => (
+        <div key={label} className="border rounded-lg p-4 bg-slate-50"><p className="text-sm text-slate-500">{label}</p><p className="text-2xl font-bold">{value}</p></div>
+      ))}
+    </div>
+    <div className="border rounded-lg p-4 space-y-2">
+      <p className="text-lg font-bold capitalize">{String(r.result ?? 'Unknown').replace(/_/g, ' ')}</p>
+      <p className="font-semibold capitalize">Confidence: {r.confidence}</p>
+      <p>{r.reason}</p>
+      {r.suspects?.length > 0 && <p>Potential source papers: {r.suspects.map(s => s.paper_id).join(', ')}</p>}
+      {r.setter != null && <p>Potential setter association: {r.setter}</p>}
+    </div>
+    <h4 className="font-bold">Ranked candidate papers</h4>
+    {!r.ranking.length && <p>No matching candidate papers.</p>}
+    {r.ranking.map(p => <div key={p.paper_id} className="space-y-1">
+      <div className="flex justify-between text-sm"><strong>{p.paper_id}</strong><span>{p.matched} unique matches · {Math.round(p.share * 100)}% coverage</span></div>
+      <div className="h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-full bg-emerald-600" style={{width: `${Math.max(0, Math.min(100, p.share * 100))}%`}} /></div>
+    </div>)}
+    <h4 className="font-bold">Question-level evidence</h4>
+    <div className="overflow-auto max-h-96"><table className="w-full text-sm text-left"><thead className="bg-slate-100 sticky top-0"><tr>{['Question', 'Bank ID', 'Similarity', 'Status'].map(h => <th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>
+      {r.evidence.map((e, i) => <tr key={i} className="border-b"><td className="p-3">{e.leaked}</td><td className="p-3">{e.bank_id ?? '—'}</td><td className="p-3">{Math.round(e.score * 100)}%</td><td className="p-3 capitalize">{e.status}</td></tr>)}
+    </tbody></table></div>
+  </div>;
+}
+
 export function SecureAdminTools() {
 
   const [leakedText, setLeakedText] = useState('');
@@ -92,9 +133,11 @@ export function SecureAdminTools() {
               Investigation Report
             </h3>
 
-            <pre className="bg-slate-100 rounded-lg p-4 overflow-auto max-h-96 text-sm">
-              {JSON.stringify(report, null, 2)}
-            </pre>
+            <InvestigationReport report={report} />
+            <details className="border rounded-lg p-4">
+              <summary className="cursor-pointer font-semibold">Technical JSON</summary>
+              <pre className="bg-slate-100 rounded-lg p-4 overflow-auto max-h-96 text-sm">{JSON.stringify(report, null, 2)}</pre>
+            </details>
 
             <p className="text-sm text-amber-700">
               A matching paper indicates a possible source.

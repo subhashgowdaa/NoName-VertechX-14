@@ -1,6 +1,6 @@
 import { SecureOfflineTools } from './SecureOfflineTools';
 import { SecureAdminTools } from './SecureAdminTools';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { ShieldCheck, RefreshCw, LogOut } from 'lucide-react';
 import { secureApi } from '../services/secureApi';
 import type {
@@ -34,12 +34,26 @@ export function SecureDashboard({ user, onSignOut }: Props) {
 
   const [details, setDetails] = useState('');
 
-  async function refresh() {
-    const result = await secureApi.listPapers();
-    setPapers(result.papers);
-  }
+  const [lastSync, setLastSync] = useState<Date | null>(null);
+  const [syncError, setSyncError] = useState('');
+  const requestVersion = useRef(0);
+  const actionBusy = useRef(false);
+  const refresh = useCallback(async () => {
+    const version = ++requestVersion.current;
+    try {
+      const result = await secureApi.listPapers();
+      if (version !== requestVersion.current) return;
+      setPapers(result.papers);
+      setLastSync(new Date());
+      setSyncError('');
+    } catch (err) {
+      if (version === requestVersion.current) setSyncError('Synchronization failed. Retry or check connection.');
+      throw err;
+    }
+  }, []);
 
   async function run(action: () => Promise<void>) {
+    actionBusy.current = true;
     setBusy(true);
     setError('');
     setMessage('');
@@ -51,6 +65,7 @@ export function SecureDashboard({ user, onSignOut }: Props) {
         err instanceof Error ? err.message : 'Request failed'
       );
     } finally {
+      actionBusy.current = false;
       setBusy(false);
     }
   }
@@ -64,7 +79,18 @@ export function SecureDashboard({ user, onSignOut }: Props) {
         setGenerated(result.papers);
       }
     });
-  }, [user.user_id]);
+  }, [user.user_id, refresh]);
+
+  useEffect(() => {
+    let pending = false;
+    const timer = window.setInterval(async () => {
+      if (actionBusy.current || pending || document.hidden) return;
+      pending = true;
+      try { await refresh(); } catch { /* sync status is displayed */ }
+      finally { pending = false; }
+    }, 5000);
+    return () => { window.clearInterval(timer); ++requestVersion.current; };
+  }, [refresh]);
 
   async function createPaper(event: React.FormEvent) {
     event.preventDefault();
@@ -294,6 +320,9 @@ export function SecureDashboard({ user, onSignOut }: Props) {
 
           </div>
 
+          <p className="text-sm text-slate-500 mb-4" role="status">
+            {syncError || (lastSync ? `Last synchronized: ${lastSync.toLocaleTimeString()} · Auto-refresh every 5 seconds` : 'Waiting for synchronization...')}
+          </p>
           <div className="overflow-x-auto">
 
             <table className="w-full text-sm text-left">
@@ -344,6 +373,7 @@ export function SecureDashboard({ user, onSignOut }: Props) {
                         )}
 
                         {user.role === 'centre' && (
+                          <div className="flex flex-col gap-1">
                           <button
                             disabled={busy}
                             onClick={() => retrieve(p.paper_id)}
@@ -351,6 +381,10 @@ export function SecureDashboard({ user, onSignOut }: Props) {
                           >
                             Retrieve
                           </button>
+                          <span className="text-xs text-slate-500">
+                            {p.approval_count < 3 ? 'Awaiting approvals' : Date.parse(p.release_time) > Date.now() ? 'Awaiting release time' : 'Eligible to request release'}
+                          </span>
+                          </div>
                         )}
 
                       </div>

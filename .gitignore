@@ -32,3 +32,10 @@ sample_mixed_leak.txt
 
 # AI Studio temporary artifacts
 .aistudio/
+
+# Local development files
+/authentication_review.txt
+/frontend_auth_review.txt
+/ghostpaper_ui_review.txt
+/GhostPaper_URL.txt
+/test_rbac.py
