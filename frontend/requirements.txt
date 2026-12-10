@@ -1,0 +1,9 @@
+# Ghost Paper Python Environment Requirements
+# Add Python backend, cryptography, or test dependencies below and run:
+#   pip install -r requirements.txt
+#
+# Examples for Member 1 backend / tooling:
+# fastapi>=0.115.0
+# uvicorn>=0.32.0
+# cryptography>=43.0.0
+# pytest>=8.3.0

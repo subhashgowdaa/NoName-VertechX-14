@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --gp-lime: #1be32c;
+    --gp-lime-hover: #17cc26;
+    --gp-lime-ink: #15803d;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: #f7faf8;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono,
+  code,
+  pre {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Interactive section pop-highlight on hover */
+.gp-section-pop {
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.gp-section-pop:hover,
+.gp-section-pop:focus-within {
+  transform: translateY(-2px);
+  border-color: #1be32c;
+  box-shadow:
+    0 12px 26px -12px rgba(27, 227, 44, 0.35),
+    0 0 0 1px rgba(27, 227, 44, 0.45);
+}
+
+/* Subtle blueprint grid for front-page architectural backdrop */
+.gp-blueprint-grid {
+  background-image:
+    linear-gradient(to right, rgba(22, 163, 74, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 163, 74, 0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Clean light scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #16a34a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

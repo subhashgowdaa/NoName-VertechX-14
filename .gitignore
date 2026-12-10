@@ -9,3 +9,26 @@ keys/
 private/
 *.pem
 *.key
+# Frontend dependencies and build files
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Environment and credentials
+.env.*
+!.env.example
+
+# Temporary files and backups
+*.bak
+*.backup
+*.zip
+*.log
+
+# Local testing files
+sample_leak.txt
+sample_mixed_leak.txt
+/trail 2/data/
+
+# AI Studio temporary artifacts
+.aistudio/

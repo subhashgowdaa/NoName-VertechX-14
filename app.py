@@ -215,6 +215,135 @@ def get_audit_logs():
     })
 
 
+# Leak Investigation API
+@app.route("/api/investigate", methods=["POST"])
+def investigate_api():
+    from investigation_bridge import investigate_leak
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Invalid JSON"
+        }), 400
+
+    leaked_text = data.get("leaked_text", "")
+
+    if not isinstance(leaked_text, str) or not leaked_text.strip():
+        return jsonify({
+            "success": False,
+            "error": "Provide leaked question text"
+        }), 400
+
+    try:
+        report = investigate_leak(leaked_text)
+
+        add_audit_log(
+            "LEAK_INVESTIGATED",
+            "Investigation completed"
+        )
+
+        return jsonify({
+            "success": True,
+            "report": report
+        })
+
+    except Exception:
+        app.logger.exception("Investigation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Investigation failed"
+        }), 500
+
+# Generated paper catalogue
+@app.route("/api/generated-papers", methods=["GET"])
+def generated_papers_api():
+
+    from generator_bridge import list_generated_papers
+
+    try:
+        papers = list_generated_papers()
+
+        return jsonify({
+            "success": True,
+            "total": len(papers),
+            "papers": papers
+        })
+
+    except Exception:
+        app.logger.exception("Generator catalogue failed")
+        return jsonify({
+            "error": "Generator catalogue unavailable"
+        }), 500
+
+
+# Encrypt a generated examination paper
+@app.route("/api/papers/create-generated", methods=["POST"])
+def create_generated_paper_api():
+
+    from generator_bridge import get_generated_paper
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON"}), 400
+
+    required = [
+        "generated_paper_id",
+        "centre_id",
+        "subject",
+        "release_time"
+    ]
+
+    for field in required:
+        if not isinstance(data.get(field), str) or not data[field].strip():
+            return jsonify({
+                "error": f"Invalid or missing field: {field}"
+            }), 400
+
+    try:
+        generated = get_generated_paper(
+            data["generated_paper_id"]
+        )
+
+        paper_id, shares = create_secure_paper(
+            data["centre_id"],
+            data["subject"],
+            generated["questions"],
+            data["release_time"]
+        )
+
+        demo_shares[paper_id] = shares
+
+        add_audit_log(
+            "GENERATED_PAPER_ENCRYPTED",
+            f'{paper_id} | Source: {generated["paper_id"]}'
+        )
+
+        return jsonify({
+            "success": True,
+            "paper_id": paper_id,
+            "generated_paper_id": generated["paper_id"],
+            "question_count": len(generated["questions"]),
+            "total_marks": generated["total_marks"],
+            "sha256": generated["sha256"],
+            "status": "LOCKED",
+            "trustees": 5,
+            "required_approvals": 3
+        }), 201
+
+    except (ValueError, TypeError) as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception:
+        app.logger.exception("Generated paper encryption failed")
+        return jsonify({
+            "error": "Generated paper encryption failed"
+        }), 500
+
+
 if __name__ == "__main__":
     app.run(
         host="127.0.0.1",
