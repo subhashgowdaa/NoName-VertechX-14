@@ -4,7 +4,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from cryptography.exceptions import InvalidTag
 
-from database import init_db, get_connection
+from database import init_db, get_connection, add_audit_log
 from paper_manager import create_secure_paper, release_paper
 
 app = Flask(__name__)
@@ -160,6 +160,7 @@ def release_paper_api():
     trustee_ids = sorted(set(trustee_ids))
 
     if len(trustee_ids) < 3:
+        add_audit_log("INSUFFICIENT_TRUSTEES", paper_id)
         return jsonify({
             "success": False,
             "error": "At least 3 trustees required"
@@ -195,6 +196,23 @@ def release_paper_api():
         return jsonify({
             "error": "Paper release failed"
         }), 500
+
+
+@app.route("/api/audit-logs", methods=["GET"])
+def get_audit_logs():
+    with closing(get_connection()) as conn:
+        rows = conn.execute("""
+            SELECT log_id, action, details, timestamp
+            FROM audit_logs
+            ORDER BY log_id DESC
+            LIMIT 100
+        """).fetchall()
+
+    return jsonify({
+        "success": True,
+        "total": len(rows),
+        "logs": [dict(row) for row in rows]
+    })
 
 
 if __name__ == "__main__":
