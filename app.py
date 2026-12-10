@@ -9,7 +9,12 @@ from share_storage import decrypt_share
 from database import init_db, get_connection, add_audit_log
 from paper_manager import create_secure_paper, release_paper
 
+from auth_routes import auth_bp, require_roles
+
 app = Flask(__name__)
+app.register_blueprint(auth_bp)
+from approval_routes import approval_bp
+app.register_blueprint(approval_bp)
 
 init_db()
 
@@ -42,6 +47,7 @@ def status():
 
 # Create encrypted question paper
 @app.route("/api/papers/create", methods=["POST"])
+@require_roles("admin")
 def create_paper_api():
 
     data = request.get_json(silent=True)
@@ -104,23 +110,49 @@ def create_paper_api():
 
 # List question papers without exposing content
 @app.route("/api/papers")
+@require_roles("admin", "trustee", "centre")
 def list_papers():
+    from flask import g
+
+    user = g.current_user
+
+    query = """
+        SELECT
+            p.paper_id,
+            p.centre_id,
+            p.subject,
+            p.release_time,
+            p.status,
+            (
+                SELECT COUNT(*)
+                FROM approvals a
+                WHERE a.paper_id = p.paper_id
+            ) AS approval_count
+        FROM papers p
+    """
+
+    params = ()
+
+    if user["role"] == "centre":
+        query += " WHERE p.centre_id = ?"
+        params = (user["centre_id"],)
+
+    query += " ORDER BY p.release_time DESC"
 
     with closing(get_connection()) as conn:
-        rows = conn.execute("""
-            SELECT paper_id, centre_id, subject,
-                   release_time, status
-            FROM papers
-        """).fetchall()
+        rows = conn.execute(
+            query, params
+        ).fetchall()
 
-    return jsonify({
+    response = jsonify({
         "success": True,
         "total": len(rows),
         "papers": [dict(row) for row in rows]
     })
 
+    response.headers["Cache-Control"] = "no-store"
 
-# Local demonstration of trustee approvals
+    return response
 
 
 def load_persistent_shares(paper_id, trustee_ids):
@@ -158,7 +190,9 @@ def load_persistent_shares(paper_id, trustee_ids):
 
 # Release question paper
 @app.route("/api/papers/release", methods=["POST"])
+@require_roles("centre")
 def release_paper_api():
+    from flask import g
 
     data = request.get_json(silent=True)
 
@@ -166,31 +200,68 @@ def release_paper_api():
         return jsonify({"error": "Invalid JSON"}), 400
 
     paper_id = data.get("paper_id")
-    trustee_ids = data.get("trustee_ids", [])
 
-    if not isinstance(paper_id, str):
+    if not isinstance(paper_id, str) or not paper_id:
         return jsonify({"error": "Invalid paper ID"}), 400
 
-    if not isinstance(trustee_ids, list):
+    if "trustee_ids" in data:
         return jsonify({
-            "error": "Invalid trustee list"
+            "error": "Manual trustee selection is not permitted"
         }), 400
 
-    if any(
-        type(i) is not int or i not in range(1, 6)
-        for i in trustee_ids
-    ):
-        return jsonify({
-            "error": "Invalid trustee ID"
-        }), 400
+    centre_id = g.current_user["centre_id"]
 
-    trustee_ids = sorted(set(trustee_ids))
+    with closing(get_connection()) as conn:
+
+        paper = conn.execute("""
+            SELECT centre_id, release_time, status
+            FROM papers
+            WHERE paper_id = ?
+        """, (paper_id,)).fetchone()
+
+        if paper is not None:
+            approvals = conn.execute("""
+                SELECT trustee_id
+                FROM approvals
+                WHERE paper_id = ?
+                ORDER BY trustee_id
+            """, (paper_id,)).fetchall()
+
+    if paper is None:
+        return jsonify({"error": "Paper not found"}), 404
+
+    if paper["centre_id"] != centre_id:
+        add_audit_log(
+            "CENTRE_ACCESS_DENIED",
+            f"{paper_id} | {centre_id}"
+        )
+        return jsonify({"error": "Access denied"}), 403
+
+    trustee_ids = [
+        row["trustee_id"] for row in approvals
+    ]
 
     if len(trustee_ids) < 3:
-        add_audit_log("INSUFFICIENT_TRUSTEES", paper_id)
+        add_audit_log(
+            "INSUFFICIENT_TRUSTEES", paper_id
+        )
         return jsonify({
             "success": False,
-            "error": "At least 3 trustees required"
+            "error": "At least 3 authenticated approvals required",
+            "approvals": len(trustee_ids)
+        }), 403
+
+    release_time = datetime.fromisoformat(
+        paper["release_time"]
+    )
+
+    if datetime.now(timezone.utc) < release_time:
+        add_audit_log(
+            "EARLY_RELEASE_DENIED", paper_id
+        )
+        return jsonify({
+            "success": False,
+            "error": "Examination time not reached"
         }), 403
 
     try:
@@ -198,30 +269,24 @@ def release_paper_api():
             paper_id, trustee_ids
         )
 
-        paper = release_paper(paper_id, shares)
+        decrypted = release_paper(
+            paper_id, shares
+        )
 
     except LookupError:
         return jsonify({
-            "success": False,
-            "error": "Persistent shares unavailable for this paper"
-        }), 404
-
-    except InvalidToken:
-        add_audit_log("SHARE_VERIFICATION_DENIED", paper_id)
-        return jsonify({
-            "success": False,
-            "error": "Stored share verification failed"
-        }), 400
-
-
+            "error": "Persistent shares unavailable"
+        }), 409
 
     except PermissionError as error:
         return jsonify({
-            "success": False,
             "error": str(error)
         }), 403
 
-    except (ValueError, InvalidTag):
+    except (InvalidToken, InvalidTag, ValueError):
+        add_audit_log(
+            "PAPER_VERIFICATION_DENIED", paper_id
+        )
         return jsonify({
             "error": "Paper verification failed"
         }), 400
@@ -232,15 +297,25 @@ def release_paper_api():
             "error": "Paper release failed"
         }), 500
 
+    add_audit_log(
+        "CENTRE_RETRIEVAL_SUCCESS",
+        f"{paper_id} | {centre_id}"
+    )
 
-    return jsonify({
+    response = jsonify({
         "success": True,
         "status": "RELEASED",
-        "paper": paper
+        "approval_count": len(trustee_ids),
+        "paper": decrypted
     })
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return response
 
 
 @app.route("/api/audit-logs", methods=["GET"])
+@require_roles("admin")
 def get_audit_logs():
     with closing(get_connection()) as conn:
         rows = conn.execute("""
@@ -259,6 +334,7 @@ def get_audit_logs():
 
 # Leak Investigation API
 @app.route("/api/investigate", methods=["POST"])
+@require_roles("admin")
 def investigate_api():
     from investigation_bridge import investigate_leak
 
@@ -301,6 +377,7 @@ def investigate_api():
 
 # Generated paper catalogue
 @app.route("/api/generated-papers", methods=["GET"])
+@require_roles("admin")
 def generated_papers_api():
 
     from generator_bridge import list_generated_papers
@@ -323,6 +400,7 @@ def generated_papers_api():
 
 # Encrypt a generated examination paper
 @app.route("/api/papers/create-generated", methods=["POST"])
+@require_roles("admin")
 def create_generated_paper_api():
 
     from generator_bridge import get_generated_paper
@@ -383,6 +461,10 @@ def create_generated_paper_api():
         return jsonify({
             "error": "Generated paper encryption failed"
         }), 500
+
+
+from offline_routes import offline_bp
+app.register_blueprint(offline_bp)
 
 
 if __name__ == "__main__":

@@ -62,6 +62,41 @@ def init_db():
                 REFERENCES trustees(trustee_id)
         );
 
+
+        CREATE TABLE IF NOT EXISTS users (
+            user_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (
+                role IN ('admin', 'trustee', 'centre')
+            ),
+            trustee_id INTEGER UNIQUE,
+            centre_id TEXT,
+            created_at TEXT NOT NULL,
+            CHECK (
+                (role = 'admin' AND trustee_id IS NULL AND centre_id IS NULL)
+                OR
+                (role = 'trustee' AND trustee_id IS NOT NULL AND centre_id IS NULL)
+                OR
+                (role = 'centre' AND centre_id IS NOT NULL AND trustee_id IS NULL)
+            ),
+            FOREIGN KEY (trustee_id)
+                REFERENCES trustees(trustee_id),
+            FOREIGN KEY (centre_id)
+                REFERENCES centres(centre_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            FOREIGN KEY (user_id)
+                REFERENCES users(user_id)
+                ON DELETE CASCADE
+        );
+
         CREATE TABLE IF NOT EXISTS audit_logs (
             log_id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,
