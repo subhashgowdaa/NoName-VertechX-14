@@ -1,8 +1,17 @@
-from flask import Flask, jsonify
+
+from flask import Flask, jsonify, request
+from contextlib import closing
+from datetime import datetime, timezone
+from cryptography.exceptions import InvalidTag
+
+from database import init_db, get_connection
+from paper_manager import create_secure_paper, release_paper
 
 app = Flask(__name__)
 
+init_db()
 
+# Homepage
 @app.route("/")
 def home():
     return """
@@ -14,6 +23,7 @@ def home():
     """
 
 
+# Server status
 @app.route("/api/status")
 def status():
     return jsonify({
@@ -23,9 +33,173 @@ def status():
         "centres": 500,
         "question_bank": 3000,
         "trustees": 5,
-        "required_approvals": 3
+        "required_approvals": 3,
+        "mode": "local_demo"
     })
 
 
+# Create encrypted question paper
+@app.route("/api/papers/create", methods=["POST"])
+def create_paper_api():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON"}), 400
+
+    required = [
+        "centre_id",
+        "subject",
+        "questions",
+        "release_time"
+    ]
+
+    for field in required:
+        if field not in data:
+            return jsonify({
+                "error": f"Missing field: {field}"
+            }), 400
+
+    if not isinstance(data["questions"], list):
+        return jsonify({
+            "error": "Questions must be a list"
+        }), 400
+
+    if not data["questions"] or not all(
+        isinstance(q, str) and q.strip()
+        for q in data["questions"]
+    ):
+        return jsonify({
+            "error": "Provide valid questions"
+        }), 400
+
+    try:
+        paper_id, shares = create_secure_paper(
+            data["centre_id"],
+            data["subject"],
+            data["questions"],
+            data["release_time"]
+        )
+
+        # Retain shares only for local demonstration.
+        demo_shares[paper_id] = shares
+
+        return jsonify({
+            "success": True,
+            "paper_id": paper_id,
+            "status": "LOCKED",
+            "trustees": 5,
+            "required_approvals": 3
+        }), 201
+
+    except (ValueError, TypeError) as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception:
+        app.logger.exception("Paper creation failed")
+        return jsonify({
+            "error": "Paper creation failed"
+        }), 500
+
+
+# List question papers without exposing content
+@app.route("/api/papers")
+def list_papers():
+
+    with closing(get_connection()) as conn:
+        rows = conn.execute("""
+            SELECT paper_id, centre_id, subject,
+                   release_time, status
+            FROM papers
+        """).fetchall()
+
+    return jsonify({
+        "success": True,
+        "total": len(rows),
+        "papers": [dict(row) for row in rows]
+    })
+
+
+# Local demonstration of trustee approvals
+demo_shares = {}
+
+
+# Release question paper
+@app.route("/api/papers/release", methods=["POST"])
+def release_paper_api():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON"}), 400
+
+    paper_id = data.get("paper_id")
+    trustee_ids = data.get("trustee_ids", [])
+
+    if not isinstance(paper_id, str):
+        return jsonify({"error": "Invalid paper ID"}), 400
+
+    if paper_id not in demo_shares:
+        return jsonify({
+            "error": "Demo shares unavailable"
+        }), 404
+
+    if not isinstance(trustee_ids, list):
+        return jsonify({
+            "error": "Invalid trustee list"
+        }), 400
+
+    if any(
+        type(i) is not int or i not in range(1, 6)
+        for i in trustee_ids
+    ):
+        return jsonify({
+            "error": "Invalid trustee ID"
+        }), 400
+
+    trustee_ids = sorted(set(trustee_ids))
+
+    if len(trustee_ids) < 3:
+        return jsonify({
+            "success": False,
+            "error": "At least 3 trustees required"
+        }), 403
+
+    shares = [
+        demo_shares[paper_id][i - 1]
+        for i in trustee_ids
+    ]
+
+    try:
+        paper = release_paper(paper_id, shares)
+
+        return jsonify({
+            "success": True,
+            "status": "RELEASED",
+            "paper": paper
+        })
+
+    except PermissionError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 403
+
+    except (ValueError, InvalidTag):
+        return jsonify({
+            "error": "Paper verification failed"
+        }), 400
+
+    except Exception:
+        app.logger.exception("Paper release failed")
+        return jsonify({
+            "error": "Paper release failed"
+        }), 500
+
+
 if __name__ == "__main__":
-    app.run(debug=False, port=5000)
+    app.run(
+        host="127.0.0.1",
+        port=5000,
+        debug=False
+    )
