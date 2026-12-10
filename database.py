@@ -49,6 +49,19 @@ def init_db():
                 REFERENCES trustees(trustee_id)
         );
 
+
+        CREATE TABLE IF NOT EXISTS trustee_shares (
+            paper_id TEXT NOT NULL,
+            trustee_id INTEGER NOT NULL,
+            encrypted_share TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (paper_id, trustee_id),
+            FOREIGN KEY (paper_id)
+                REFERENCES papers(paper_id),
+            FOREIGN KEY (trustee_id)
+                REFERENCES trustees(trustee_id)
+        );
+
         CREATE TABLE IF NOT EXISTS audit_logs (
             log_id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,

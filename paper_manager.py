@@ -5,6 +5,7 @@ from contextlib import closing
 from database import init_db, get_connection, add_audit_log
 from security import generate_key, encrypt_paper, decrypt_paper
 from trustee import split_key, reconstruct_key
+from share_storage import encrypt_share
 
 
 def create_secure_paper(centre_id, subject, questions, release_time):
@@ -43,6 +44,25 @@ def create_secure_paper(centre_id, subject, questions, release_time):
                 release.astimezone(timezone.utc).isoformat(),
                 "LOCKED"
             ))
+
+
+            for share in shares:
+                protected_share = encrypt_share({
+                    "paper_id": paper_id,
+                    **share
+                })
+
+                conn.execute("""
+                    INSERT INTO trustee_shares
+                    (paper_id, trustee_id,
+                     encrypted_share, created_at)
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    paper_id,
+                    share["trustee_id"],
+                    protected_share,
+                    datetime.now(timezone.utc).isoformat()
+                ))
 
     add_audit_log("PAPER_CREATED", paper_id)
 

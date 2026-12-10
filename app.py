@@ -3,6 +3,8 @@ from flask import Flask, jsonify, request
 from contextlib import closing
 from datetime import datetime, timezone
 from cryptography.exceptions import InvalidTag
+from cryptography.fernet import InvalidToken
+from share_storage import decrypt_share
 
 from database import init_db, get_connection, add_audit_log
 from paper_manager import create_secure_paper, release_paper
@@ -81,8 +83,6 @@ def create_paper_api():
             data["release_time"]
         )
 
-        # Retain shares only for local demonstration.
-        demo_shares[paper_id] = shares
 
         return jsonify({
             "success": True,
@@ -121,7 +121,39 @@ def list_papers():
 
 
 # Local demonstration of trustee approvals
-demo_shares = {}
+
+
+def load_persistent_shares(paper_id, trustee_ids):
+    with closing(get_connection()) as conn:
+        rows = conn.execute("""
+            SELECT trustee_id, encrypted_share
+            FROM trustee_shares
+            WHERE paper_id = ?
+        """, (paper_id,)).fetchall()
+
+    stored = {
+        row["trustee_id"]: row["encrypted_share"]
+        for row in rows
+    }
+
+    if not all(i in stored for i in trustee_ids):
+        raise LookupError("Persistent shares unavailable")
+
+    shares = []
+
+    for trustee_id in trustee_ids:
+        share = decrypt_share(stored[trustee_id])
+
+        if (
+            share.get("paper_id") != paper_id
+            or share.get("trustee_id") != trustee_id
+        ):
+            raise ValueError("Share identity mismatch")
+
+        shares.append(share)
+
+    return shares
+
 
 
 # Release question paper
@@ -138,11 +170,6 @@ def release_paper_api():
 
     if not isinstance(paper_id, str):
         return jsonify({"error": "Invalid paper ID"}), 400
-
-    if paper_id not in demo_shares:
-        return jsonify({
-            "error": "Demo shares unavailable"
-        }), 404
 
     if not isinstance(trustee_ids, list):
         return jsonify({
@@ -166,19 +193,27 @@ def release_paper_api():
             "error": "At least 3 trustees required"
         }), 403
 
-    shares = [
-        demo_shares[paper_id][i - 1]
-        for i in trustee_ids
-    ]
-
     try:
+        shares = load_persistent_shares(
+            paper_id, trustee_ids
+        )
+
         paper = release_paper(paper_id, shares)
 
+    except LookupError:
         return jsonify({
-            "success": True,
-            "status": "RELEASED",
-            "paper": paper
-        })
+            "success": False,
+            "error": "Persistent shares unavailable for this paper"
+        }), 404
+
+    except InvalidToken:
+        add_audit_log("SHARE_VERIFICATION_DENIED", paper_id)
+        return jsonify({
+            "success": False,
+            "error": "Stored share verification failed"
+        }), 400
+
+
 
     except PermissionError as error:
         return jsonify({
@@ -196,6 +231,13 @@ def release_paper_api():
         return jsonify({
             "error": "Paper release failed"
         }), 500
+
+
+    return jsonify({
+        "success": True,
+        "status": "RELEASED",
+        "paper": paper
+    })
 
 
 @app.route("/api/audit-logs", methods=["GET"])
@@ -315,7 +357,6 @@ def create_generated_paper_api():
             data["release_time"]
         )
 
-        demo_shares[paper_id] = shares
 
         add_audit_log(
             "GENERATED_PAPER_ENCRYPTED",
