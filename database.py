@@ -1,3 +1,5 @@
+
+import os
 import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
@@ -6,6 +8,14 @@ DB_NAME = Path(__file__).resolve().parent / "ghostpaper.db"
 
 
 def get_connection():
+    database_url = os.getenv("DATABASE_URL")
+
+    # Cloud PostgreSQL database
+    if database_url:
+        from postgres_adapter import PostgreSQLConnection
+        return PostgreSQLConnection(database_url)
+
+    # Local SQLite database
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -49,7 +59,6 @@ def init_db():
                 REFERENCES trustees(trustee_id)
         );
 
-
         CREATE TABLE IF NOT EXISTS trustee_shares (
             paper_id TEXT NOT NULL,
             trustee_id INTEGER NOT NULL,
@@ -61,7 +70,6 @@ def init_db():
             FOREIGN KEY (trustee_id)
                 REFERENCES trustees(trustee_id)
         );
-
 
         CREATE TABLE IF NOT EXISTS users (
             user_id TEXT PRIMARY KEY,
@@ -147,6 +155,11 @@ if __name__ == "__main__":
     conn = get_connection()
 
     print("GhostPaper database initialized.")
+
+    if os.getenv("DATABASE_URL"):
+        print("Database mode: PostgreSQL (Cloud)")
+    else:
+        print("Database mode: SQLite (Local)")
 
     for table in [
         "centres",

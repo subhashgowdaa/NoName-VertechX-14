@@ -1,5 +1,6 @@
-
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory, abort
+from pathlib import Path
+import os
 from contextlib import closing
 from datetime import datetime, timezone
 from cryptography.exceptions import InvalidTag
@@ -11,6 +12,7 @@ from paper_manager import create_secure_paper, release_paper
 
 from auth_routes import auth_bp, require_roles
 
+FRONTEND_DIST = Path(__file__).resolve().parent / "frontend" / "dist"
 app = Flask(__name__)
 app.register_blueprint(auth_bp)
 from approval_routes import approval_bp
@@ -21,6 +23,8 @@ init_db()
 # Homepage
 @app.route("/")
 def home():
+    if (FRONTEND_DIST / "index.html").is_file():
+        return send_from_directory(FRONTEND_DIST, "index.html")
     return """
     <h1>GhostPaper</h1>
     <h2>Secure Examination Ecosystem</h2>
@@ -41,7 +45,7 @@ def status():
         "question_bank": 3000,
         "trustees": 5,
         "required_approvals": 3,
-        "mode": "local_demo"
+        "mode": "cloud" if os.getenv("DATABASE_URL") else "local_demo"
     })
 
 
@@ -465,6 +469,14 @@ def create_generated_paper_api():
 
 from offline_routes import offline_bp
 app.register_blueprint(offline_bp)
+
+
+@app.route("/<path:asset_path>")
+def frontend_asset(asset_path):
+    # Never serve the React frontend for unknown API endpoints.
+    if asset_path == "api" or asset_path.startswith("api/"):
+        abort(404)
+    return send_from_directory(FRONTEND_DIST, asset_path)
 
 
 if __name__ == "__main__":

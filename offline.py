@@ -1,4 +1,6 @@
-﻿import base64
+﻿
+import os
+import base64
 import hashlib
 import hmac
 import secrets
@@ -12,6 +14,28 @@ MAX_PAYLOAD_BYTES = 200
 
 
 def signing_key():
+
+    # Cloud signing key
+    if os.getenv("DATABASE_URL"):
+        cloud_key = os.getenv("GHOSTPAPER_OFFLINE_KEY")
+
+        if not cloud_key:
+            raise RuntimeError(
+                "GHOSTPAPER_OFFLINE_KEY is not configured."
+            )
+
+        key = base64.b64decode(
+            cloud_key.encode("ascii"),
+            altchars=b"-_",
+            validate=True
+        )
+
+        if len(key) != 32:
+            raise ValueError("Invalid cloud signing key")
+
+        return key
+
+    # Local signing key
     KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     if not KEY_FILE.exists():

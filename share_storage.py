@@ -1,4 +1,6 @@
-﻿import json
+﻿
+import os
+import json
 from pathlib import Path
 from cryptography.fernet import Fernet
 
@@ -8,6 +10,19 @@ KEY_FILE = KEY_DIR / "share_storage.key"
 
 
 def initialize_storage_key():
+
+    # Cloud encryption key
+    if os.getenv("DATABASE_URL"):
+        cloud_key = os.getenv("GHOSTPAPER_SHARE_KEY")
+
+        if not cloud_key:
+            raise RuntimeError(
+                "GHOSTPAPER_SHARE_KEY is not configured."
+            )
+
+        return Fernet(cloud_key.encode("ascii"))
+
+    # Local encryption key
     KEY_DIR.mkdir(parents=True, exist_ok=True)
 
     if not KEY_FILE.exists():
@@ -28,7 +43,9 @@ def encrypt_share(share):
 
 def decrypt_share(encrypted_share):
     cipher = initialize_storage_key()
-    payload = cipher.decrypt(encrypted_share.encode("ascii"))
+    payload = cipher.decrypt(
+        encrypted_share.encode("ascii")
+    )
     return json.loads(payload.decode("utf-8"))
 
 
