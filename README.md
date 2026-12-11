@@ -2,6 +2,18 @@
 
 **Team NoName | VertechX 14.0 | 24-Hour Hackathon 2026**
 
+
+## Live Demo
+
+**[Launch GhostPaper](https://noname-vertechx-14.onrender.com)**
+
+- Cloud hosting: Render
+- Cloud database: PostgreSQL
+- Backend: Python Flask and Gunicorn
+- Frontend: React and TypeScript
+
+Note: Free hosting may take some time to wake up after inactivity. This prototype uses synthetic examination data.
+
 ## Overview
 
 GhostPaper is a secure examination management prototype designed
@@ -44,7 +56,7 @@ within a unified examination management platform.
 | Audit Logging | Security and operational event records |
 | Offline Authorization | 68-byte HMAC-SHA256 token |
 | Payload Budget | Maximum 200 bytes |
-| Database | SQLite |
+| Database | SQLite (Local) / PostgreSQL (Cloud) |
 
 ## System Architecture
 
@@ -140,7 +152,7 @@ flowchart TD
 ### 1. Clone the Repository
 
 ```bash
-git clone -b integration https://github.com/subhashgowdaa/NoName-VertechX-14.git
+git clone https://github.com/subhashgowdaa/NoName-VertechX-14.git
 cd NoName-VertechX-14
 ```
 
@@ -301,3 +313,4 @@ controlled distribution, authenticated authorization and
 evidence-based leak investigation.
 
 **GhostPaper — Protect the Paper. Preserve the Integrity.**
+
